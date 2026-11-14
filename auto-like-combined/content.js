@@ -435,6 +435,8 @@
 
   // feed: এখনো সিদ্ধান্ত না হওয়া, screen-এর মাঝের কাছের পোস্টের like বাটন
   function pickTarget(buttons) {
+    // আগে থেকে like করা পোস্টে দাগ: ওগুলোতে আর থামবে না, গোনাও হবে না
+    if (FEED) buttons.forEach((b) => { if (S.liked(b)) markDone(b); });
     const pool = buttons.filter((b) => !S.liked(b) && !clicked.has(b) && !isDone(b));
     pool.sort((a, b) => distToCenter(a) - distToCenter(b));
     return pool[0] || null;
@@ -710,7 +712,6 @@
     const next = nextPostBelow();
     if (next && stuckScrolls < 2) {
       next.scrollIntoView({ behavior: behavior(), block: "start" });
-      scrolls++;
       stuckScrolls++;
       log("পরের পোস্টে যাচ্ছে");
       return;
@@ -735,7 +736,7 @@
     const before = box.scrollTop;
     const amount = SITE === "tiktok" ? (box.clientHeight || vh()) : Math.round(vh() * rand(0.6, 0.85));
     box.scrollBy({ top: amount, behavior: behavior() });
-    scrolls++;
+    if (SITE === "tiktok") scrolls++; // feed-এ শুধু নতুন (like না করা) পোস্ট গোনা হয়
     log("scrolled");
 
     setTimeout(() => {
@@ -760,7 +761,8 @@
     const post = postOf(btn);
     const tall = post.getBoundingClientRect().height > vh() * 0.9;
     (tall ? btn : post).scrollIntoView({ behavior: behavior(), block: "center" });
-    scrolls++;
+    // Scroll = নতুন পোস্ট (like করা হবে এমন)। একই পোস্ট দুবার গোনা নয়।
+    if (!post.hasAttribute("data-autolike-seen")) { post.setAttribute("data-autolike-seen", "1"); scrolls++; }
     cooldownUntil = Date.now() + 1000;
     if (state.humanize) {
       // ঠিক মাঝখানে নয়, একটু এদিক-ওদিক (মানুষের মতো)
