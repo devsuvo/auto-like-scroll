@@ -37,7 +37,7 @@
   let speed = SPEEDS.slow;
   let rule = { min: 30, max: 50, chance: 1, hourly: 0, daily: 0 };
   let matcher = null;
-  let breakAfter = 15, breakMin = 2, reloadEvery = 10;
+  let breakAfter = 15, breakSecMin = 60, breakSecMax = 180, reloadEvery = 10;
 
   // ---- হিসাব (সব tab মিলিয়ে, storage-এ থাকে) ----
   let batchLikes = 0, breakUntil = 0;
@@ -151,7 +151,9 @@
       if (rule.min > rule.max) [rule.min, rule.max] = [rule.max, rule.min];
 
       breakAfter = Math.max(0, num(v.breakAfter, 15));
-      breakMin = Math.max(0, num(v.breakMin, 2));
+      breakSecMin = Math.max(0, num(v.breakSecMin, 60));
+      breakSecMax = Math.max(0, num(v.breakSecMax, 180));
+      if (breakSecMin > breakSecMax) [breakSecMin, breakSecMax] = [breakSecMax, breakSecMin];
       reloadEvery = Math.max(0, num(v.reloadEvery, 10));
       batchLikes = num(v.batchLikes, 0);
       breakUntil = num(v.breakUntil, 0);
@@ -200,10 +202,12 @@
   function recordLike(now) {
     likeLog = { ...likeLog, [SITE]: recentLikes(DAY, now).concat(now) };
     batchLikes++;
-    if (breakAfter > 0 && breakMin > 0 && batchLikes >= breakAfter) {
-      breakUntil = now + breakMin * MINUTE;
+    if (breakAfter > 0 && breakSecMax > 0 && batchLikes >= breakAfter) {
+      // প্রতিবার আলাদা সময় (মানুষের মতো)
+      const secs = Math.round(rand(breakSecMin, breakSecMax));
+      breakUntil = now + secs * SECOND;
       batchLikes = 0;
-      log(`${breakAfter}টা like হয়েছে - ${breakMin} মিনিট বিরতি`);
+      log(`${breakAfter}টা like হয়েছে - ${secs} সেকেন্ড বিরতি`);
     }
     chrome.storage.local.set({ likeLog, batchLikes, breakUntil });
   }
@@ -485,7 +489,17 @@
   // =====================================================================
   // LinkedIn auto comment (Gemini AI)
   // =====================================================================
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // minimize অবস্থায় Chrome setTimeout প্রায় ১ মিনিট পর্যন্ত দেরি করায়,
+  // তাই background-এর tick-এও সময় দেখে জাগানো হয়
+  const sleepers = new Set();
+  const sleep = (ms) => new Promise((r) => {
+    const w = { end: Date.now() + ms, r };
+    sleepers.add(w);
+    setTimeout(() => { if (sleepers.delete(w)) r(); }, ms);
+  });
+  function wakeSleepers(now) {
+    for (const w of sleepers) if (now >= w.end) { sleepers.delete(w); w.r(); }
+  }
   const visible = (el) => !!el && el.getClientRects().length > 0;
   const commentedPosts = new WeakSet();
 
@@ -919,15 +933,24 @@
     renderBadge(buttons.length);
 
     // ১. প্ল্যাটফর্মের সতর্কবার্তা → এই site ২৪ ঘণ্টা বন্ধ
+    const blockedUntil = siteBlockedUntil[SITE] || 0;
+    if (now < blockedUntil) {
+      // বন্ধ থাকার সময় আর খোঁজা নয়: আগে পুরনো বার্তাটা বারবার ধরা পড়ে ২৪ ঘণ্টা বাড়িয়ে দিত
+      lastMsg = `⚠️ সতর্কবার্তা পেয়ে বন্ধ - ${fmt(blockedUntil - now)} পর আবার`;
+      target = null; elapsed = 0;
+      return;
+    }
+    // বন্ধের সময় শেষ, কিন্তু page-এ পুরনো বার্তা রয়ে গেছে: আগে reload, তারপর নিজে থেকে আবার চলবে
+    if (blockedUntil && pageStartedAt < blockedUntil) {
+      log("বন্ধের সময় শেষ - page reload");
+      location.reload();
+      return;
+    }
     const warning = state.stopOnWarning && detectWarning(now);
     if (warning) {
       siteBlockedUntil = { ...siteBlockedUntil, [SITE]: now + DAY };
       chrome.storage.local.set({ siteBlockedUntil, lastWarning: { site: SITE, text: warning, at: now } });
       log(`⚠️ সতর্কবার্তা "${warning}" - ২৪ ঘণ্টা বন্ধ`);
-    }
-    const blockedUntil = siteBlockedUntil[SITE] || 0;
-    if (now < blockedUntil) {
-      lastMsg = `⚠️ সতর্কবার্তা পেয়ে বন্ধ - ${fmt(blockedUntil - now)} পর আবার`;
       target = null; elapsed = 0;
       return;
     }
@@ -974,6 +997,9 @@
     }
     port.onMessage.addListener((m) => {
       if (m === "tick") {
+        // awake.js: লুকানো অবস্থায় page-এর rAF/IntersectionObserver চালানো (নতুন পোস্ট load)
+        if (document.hidden) document.dispatchEvent(new CustomEvent("autolike:tick"));
+        wakeSleepers(Date.now());
         tick();
         try { port && port.postMessage("pong"); } catch (e) { /* ignore */ }
       }
@@ -983,7 +1009,16 @@
       setTimeout(connect, 1000); // background ঘুমিয়ে গেলে আবার যুক্ত হয়
     });
   }
+
+  // awake.js-কে জানানো এই tab-এ চালু কি না (sessionStorage: reload-এর পরেও শুরু থেকেই জানে)
+  const AWAKE_KEY = "__autolike_awake";
+  function setAwake(v) {
+    try { v ? sessionStorage.setItem(AWAKE_KEY, "1") : sessionStorage.removeItem(AWAKE_KEY); } catch (e) { /* ignore */ }
+    document.dispatchEvent(new CustomEvent("autolike:state", { detail: v ? "1" : "0" }));
+  }
+
   function syncTicker() {
+    setAwake(isOn());
     if (isOn()) connect();
     else if (port) { const p = port; port = null; p.disconnect(); }
   }

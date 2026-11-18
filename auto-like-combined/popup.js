@@ -66,7 +66,8 @@ function render(v) {
   }
   $("speed").value = v.speed;
   $("breakAfter").value = v.breakAfter;
-  $("breakMin").value = v.breakMin;
+  $("breakSecMin").value = v.breakSecMin;
+  $("breakSecMax").value = v.breakSecMax;
   $("reloadEvery").value = v.reloadEvery;
   $("blockWords").value = v.blockWords;
   $("geminiKey").value = v.geminiKey || "";
@@ -120,7 +121,7 @@ function clampInput(el, lo, hi, whole) {
   return n;
 }
 
-const NUM_FIELDS = { breakAfter: [0, 1000], breakMin: [0, 600], reloadEvery: [0, 600] };
+const NUM_FIELDS = { breakAfter: [0, 1000], breakSecMin: [0, 3600], breakSecMax: [0, 3600], reloadEvery: [0, 600] };
 for (const [id, [lo, hi]] of Object.entries(NUM_FIELDS)) {
   $(id).addEventListener("change", () => chrome.storage.local.set({ [id]: clampInput($(id), lo, hi, true) }));
 }

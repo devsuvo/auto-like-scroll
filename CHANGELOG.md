@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.5.0 - auto-like-combined
+- ঠিক: সতর্কবার্তার পর ২৪ ঘণ্টা শেষ হলেও আর চালু হতো না (page-এ রয়ে যাওয়া পুরনো বার্তা প্রতি ২ সেকেন্ডে আবার ধরা পড়ে সময় বাড়িয়ে দিত)। এখন বন্ধ থাকার সময় আর খোঁজে না, সময় শেষে page reload করে নিজে থেকে আবার চলে
+- ঠিক: minimize করলে scroll/like থেমে যেত। নতুন awake.js (page-এর MAIN world): চালু tab-এ site-কে "visible" দেখায়, আর লুকানো অবস্থায় requestAnimationFrame ও IntersectionObserver হাতে চালায়, তাই নতুন পোস্ট load হয়
+- AI comment-এর অপেক্ষা (sleep) background tick-এও জাগে, minimize-এ ১ মিনিট আটকে থাকে না
+- বিরতি এখন সেকেন্ডে (কম – বেশি), প্রতিবার এর মধ্যে এলোমেলো সময় (default ৬০–১৮০ সেকেন্ড)
+
 ## 3.0.0 - auto-like-combined
 - Facebook, Instagram, X-এর আলাদা নিরাপদ নিয়ম: পোস্টে অপেক্ষা, like %, ঘণ্টা ও ২৪ ঘণ্টার সীমা
 - প্রতিটা site-এর জন্য ঘণ্টা/দিনের like সীমা (popup-এর "Site-এর নিয়ম")

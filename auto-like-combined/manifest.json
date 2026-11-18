@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Auto Like & Scroll (TikTok, LinkedIn, Facebook, Instagram, X)",
-  "version": "3.4.1",
+  "version": "3.5.0",
   "description": "TikTok, LinkedIn, Facebook, Instagram ও X-এ auto like ও auto scroll - site অনুযায়ী নিরাপদ সীমা, ধর্মীয়/রাজনৈতিক filter, minimize অবস্থাতেও চলে।",
   "permissions": ["storage", "scripting", "tabs"],
   "host_permissions": [
@@ -18,6 +18,20 @@
     "service_worker": "background.js"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://*.tiktok.com/*",
+        "https://*.linkedin.com/*",
+        "https://*.facebook.com/*",
+        "https://*.instagram.com/*",
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*"
+      ],
+      "js": ["awake.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": [
         "https://*.tiktok.com/*",

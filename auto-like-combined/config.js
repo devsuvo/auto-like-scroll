@@ -41,7 +41,8 @@
     autoComment: false, geminiKey: "", lastCommentAt: 0, // LinkedIn AI comment
     humanize: true,        // মাঝে মাঝে থামা, একটু উপরে ফিরে দেখা, এলোমেলো অবস্থান
     stopOnWarning: true,   // "Try again later"/captcha দেখলে ২৪ ঘণ্টা বন্ধ
-    breakAfter: 15, breakMin: 2, reloadEvery: 10,
+    // বিরতি: প্রতিবার breakSecMin–breakSecMax সেকেন্ডের মধ্যে এলোমেলো
+    breakAfter: 15, breakSecMin: 60, breakSecMax: 180, reloadEvery: 10,
     blockSensitive: true, blockWords: "",
     sites: { tiktok: true, linkedin: true, facebook: true, instagram: true, twitter: true },
     enabledTabs: [],
