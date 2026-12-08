@@ -43,6 +43,9 @@
     stopOnWarning: true,   // "Try again later"/captcha দেখলে ২৪ ঘণ্টা বন্ধ
     // বিরতি: প্রতিবার breakSecMin–breakSecMax সেকেন্ডের মধ্যে এলোমেলো
     breakAfter: 15, breakSecMin: 60, breakSecMax: 180, reloadEvery: 10,
+    // সময় ধরে বিরতি: প্রতি timeBreakEvery মিনিট চলার পর timeBreakSecMin–Max সেকেন্ড
+    timeBreakOn: true, likeBreakOn: true,
+    timeBreakEvery: 30, timeBreakSecMin: 300, timeBreakSecMax: 600, workSince: 0,
     blockSensitive: true, blockWords: "",
     sites: { tiktok: true, linkedin: true, facebook: true, instagram: true, twitter: true },
     enabledTabs: [],
@@ -51,7 +54,7 @@
   }, RULE_DEFAULTS);
 
   // এগুলো বদলালে কাজ থামানো হয় না (শুধু হিসাব আপডেট)
-  const COUNTER_KEYS = ["batchLikes", "breakUntil", "likeLog", "siteBlockedUntil", "lastWarning", "lastLikeAt", "lastCommentAt"];
+  const COUNTER_KEYS = ["batchLikes", "breakUntil", "likeLog", "siteBlockedUntil", "lastWarning", "lastLikeAt", "lastCommentAt", "diag", "workSince"];
 
   function siteFromHost(host) {
     const h = String(host || "").toLowerCase();

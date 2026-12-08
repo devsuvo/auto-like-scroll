@@ -1,4 +1,4 @@
-// Auto Like & Scroll - content script (v3.1.0)
+// Auto Like & Scroll - content script (v3.6.1)
 // TikTok, LinkedIn, Facebook, Instagram, X/Twitter
 // - প্রতিটা site-এর আলাদা নিয়ম: অপেক্ষা, like %, ঘণ্টা/দিনের সীমা (config.js)
 // - ধর্মীয়/রাজনৈতিক/আরবি filter (filter.js)
@@ -38,6 +38,7 @@
   let rule = { min: 30, max: 50, chance: 1, hourly: 0, daily: 0 };
   let matcher = null;
   let breakAfter = 15, breakSecMin = 60, breakSecMax = 180, reloadEvery = 10;
+  let timeBreakEvery = 30, timeBreakSecMin = 300, timeBreakSecMax = 600, workSince = 0;
 
   // ---- হিসাব (সব tab মিলিয়ে, storage-এ থাকে) ----
   let batchLikes = 0, breakUntil = 0;
@@ -59,6 +60,7 @@
   const COMMENT_EVERY = 45 * 1000; // ৪৫ সেকেন্ডে সর্বোচ্চ ১টা comment
   let lastMsg = "ready";
   let lastTickAt = 0, lastWarnCheck = 0;
+  let lastPortTick = 0, lastDiagAt = 0, ticks = 0; // diagnostic
   let viewH = innerHeight, viewW = innerWidth; // minimize হলে শেষ জানা মাপ
   const pageStartedAt = Date.now();
 
@@ -150,11 +152,16 @@
       };
       if (rule.min > rule.max) [rule.min, rule.max] = [rule.max, rule.min];
 
-      breakAfter = Math.max(0, num(v.breakAfter, 15));
+      breakAfter = v.likeBreakOn === false ? 0 : Math.max(0, num(v.breakAfter, 15));
       breakSecMin = Math.max(0, num(v.breakSecMin, 60));
       breakSecMax = Math.max(0, num(v.breakSecMax, 180));
       if (breakSecMin > breakSecMax) [breakSecMin, breakSecMax] = [breakSecMax, breakSecMin];
       reloadEvery = Math.max(0, num(v.reloadEvery, 10));
+      timeBreakEvery = v.timeBreakOn === false ? 0 : Math.max(0, num(v.timeBreakEvery, 30));
+      timeBreakSecMin = Math.max(0, num(v.timeBreakSecMin, 300));
+      timeBreakSecMax = Math.max(0, num(v.timeBreakSecMax, 600));
+      if (timeBreakSecMin > timeBreakSecMax) [timeBreakSecMin, timeBreakSecMax] = [timeBreakSecMax, timeBreakSecMin];
+      workSince = num(v.workSince, 0);
       batchLikes = num(v.batchLikes, 0);
       breakUntil = num(v.breakUntil, 0);
       likeLog = v.likeLog || {};
@@ -172,6 +179,7 @@
       if (c.breakUntil) breakUntil = num(c.breakUntil.newValue, 0);
       if (c.likeLog) likeLog = c.likeLog.newValue || {};
       if (c.siteBlockedUntil) siteBlockedUntil = c.siteBlockedUntil.newValue || {};
+      if (c.workSince) workSince = num(c.workSince.newValue, 0);
       if (c.lastCommentAt) lastCommentAt = num(c.lastCommentAt.newValue, 0);
       return;
     }
@@ -199,17 +207,47 @@
     return null;
   }
 
-  function recordLike(now) {
-    likeLog = { ...likeLog, [SITE]: recentLikes(DAY, now).concat(now) };
-    batchLikes++;
-    if (breakAfter > 0 && breakSecMax > 0 && batchLikes >= breakAfter) {
-      // প্রতিবার আলাদা সময় (মানুষের মতো)
-      const secs = Math.round(rand(breakSecMin, breakSecMax));
-      breakUntil = now + secs * SECOND;
-      batchLikes = 0;
-      log(`${breakAfter}টা like হয়েছে - ${secs} সেকেন্ড বিরতি`);
+  // একাধিক tab একসাথে চললে: লেখার আগে storage-এর সর্বশেষ হিসাব পড়ে তার সাথে যোগ
+  // (না হলে এক tab অন্য tab-এর like মুছে দিত)
+  let likeWrite = Promise.resolve();
+  // প্রতি timeBreakEvery মিনিট চলার পর timeBreakSecMin–Max সেকেন্ড বিরতি (সব tab মিলিয়ে)
+  function checkTimeBreak(now) {
+    if (timeBreakEvery <= 0 || timeBreakSecMax <= 0) return;
+    const every = timeBreakEvery * MINUTE;
+    // প্রথমবার, বা অনেকক্ষণ বন্ধ থাকার পর চালু হলে এখন থেকে গোনা শুরু
+    if (!workSince || now - workSince > every + 10 * MINUTE) {
+      workSince = now;
+      chrome.storage.local.set({ workSince });
+      return;
     }
-    chrome.storage.local.set({ likeLog, batchLikes, breakUntil });
+    if (now - workSince < every) return;
+    const secs = Math.round(rand(timeBreakSecMin, timeBreakSecMax));
+    breakUntil = now + secs * SECOND;
+    workSince = breakUntil; // বিরতি শেষ হলে আবার শুরু থেকে গোনা
+    log(`${timeBreakEvery} মিনিট চলেছে - ${secs} সেকেন্ড বিরতি`);
+    chrome.storage.local.set({ breakUntil, workSince });
+  }
+
+  function recordLike(now) {
+    likeLog = { ...likeLog, [SITE]: recentLikes(DAY, now).concat(now) }; // সাথে সাথে স্থানীয় হিসাব
+    likeWrite = likeWrite.then(() => new Promise((done) => {
+      chrome.storage.local.get({ likeLog: {}, batchLikes: 0, breakUntil: 0 }, (v) => {
+        const stored = v.likeLog || {};
+        const list = (stored[SITE] || []).filter((t) => now - t < DAY);
+        if (!list.includes(now)) list.push(now);
+        likeLog = { ...stored, [SITE]: list.sort((a, b) => a - b) };
+        batchLikes = num(v.batchLikes, 0) + 1;
+        breakUntil = Math.max(breakUntil, num(v.breakUntil, 0));
+        if (breakAfter > 0 && breakSecMax > 0 && batchLikes >= breakAfter) {
+          // প্রতিবার আলাদা সময় (মানুষের মতো)
+          const secs = Math.round(rand(breakSecMin, breakSecMax));
+          breakUntil = now + secs * SECOND;
+          batchLikes = 0;
+          log(`${breakAfter}টা like হয়েছে - ${secs} সেকেন্ড বিরতি`);
+        }
+        chrome.storage.local.set({ likeLog, batchLikes, breakUntil }, done);
+      });
+    })).catch(() => {});
   }
 
   // =====================================================================
@@ -225,6 +263,7 @@
     "unable to like", "over the daily limit", "reached (?:the|your) (?:[\\w-]+ ){0,3}limit",
     "সাময়িকভাবে ব্লক", "পরে আবার চেষ্টা করুন", "অস্বাভাবিক কার্যকলাপ", "খুব দ্রুত", "সীমা অতিক্রম"
   ].join("|"), "i");
+  const WARN_STRONG = /block|restrict|limit|feature|too (?:many|fast)|unusual|ব্লক|সীমা|সাময়িক/i;
   const WARN_SEL = '[role="dialog"],[role="alertdialog"],[role="alert"],[data-testid="toast"],[aria-live="assertive"]';
   const CAPTCHA_SEL = '#captcha-verify-container,[id*="captcha" i],[class*="captcha" i],' +
                       'iframe[src*="captcha"],iframe[src*="challenge"]';
@@ -234,8 +273,14 @@
     lastWarnCheck = now;
     for (const el of document.querySelectorAll(WARN_SEL)) {
       if (badge.contains(el) || !el.getClientRects().length) continue; // লুকানো বাদ
-      const m = (el.innerText || "").slice(0, 800).match(WARN_RE);
-      if (m) return m[0];
+      const txt = (el.innerText || "").slice(0, 800);
+      const m = txt.match(WARN_RE);
+      if (!m) continue;
+      // শুধু "try again later" সাধারণ network error-এর toast-এও আসে:
+      // dialog না হলে block/limit জাতীয় শব্দও থাকতে হবে
+      const isDialog = /dialog/.test(el.getAttribute("role") || "");
+      if (/^try again later$/i.test(m[0]) && !isDialog && !WARN_STRONG.test(txt)) continue;
+      return m[0];
     }
     for (const el of document.querySelectorAll(CAPTCHA_SEL)) {
       const r = el.getBoundingClientRect(); // ছোট badge (যেমন reCAPTCHA লোগো) বাদ
@@ -500,6 +545,8 @@
   function wakeSleepers(now) {
     for (const w of sleepers) if (now >= w.end) { sleepers.delete(w); w.r(); }
   }
+  // setTimeout-এর বদলে: লুকানো tab-এও background tick-এ সময়মতো চলে
+  const later = (fn, ms) => { sleep(ms).then(fn).catch(() => {}); };
   const visible = (el) => !!el && el.getClientRects().length > 0;
   const commentedPosts = new WeakSet();
 
@@ -736,7 +783,7 @@
     // minimize অবস্থায় browser নিজে scroll event কম পাঠায়, তাই নতুন পোস্ট load হয় না।
     // নিজে scroll event পাঠালে feed নতুন পোস্ট আনে।
     if (document.hidden) {
-      setTimeout(() => {
+      later(() => {
         const box = scrollerFor(lastAnchor && lastAnchor.isConnected ? lastAnchor : document.body);
         box.dispatchEvent(new Event("scroll", { bubbles: true }));
         window.dispatchEvent(new Event("scroll"));
@@ -753,7 +800,7 @@
     if (SITE === "tiktok") scrolls++; // feed-এ শুধু নতুন (like না করা) পোস্ট গোনা হয়
     log("scrolled");
 
-    setTimeout(() => {
+    later(() => {
       if (Math.abs(box.scrollTop - before) > 5) return;
       if (SITE === "tiktok") {
         const ev = { key: "ArrowDown", code: "ArrowDown", keyCode: 40, which: 40, bubbles: true };
@@ -781,13 +828,14 @@
     if (state.humanize) {
       // ঠিক মাঝখানে নয়, একটু এদিক-ওদিক (মানুষের মতো)
       const off = Math.round(rand(-100, 100));
-      setTimeout(() => pageScroller().scrollBy({ top: off, behavior: behavior() }), 700);
+      later(() => scrollerFor(btn.isConnected ? btn : post).scrollBy({ top: off, behavior: behavior() }), 700);
     }
   }
 
   // মানুষের মতো: মাঝে মাঝে একটু উপরে ফিরে দেখা
   function glanceBack() {
-    pageScroller().scrollBy({ top: -Math.round(rand(150, 350)), behavior: behavior() });
+    const box = scrollerFor(lastAnchor && lastAnchor.isConnected ? lastAnchor : document.body);
+    box.scrollBy({ top: -Math.round(rand(150, 350)), behavior: behavior() });
     cooldownUntil = Date.now() + rand(1500, 3000);
     log("একটু উপরে ফিরে দেখা");
   }
@@ -925,6 +973,8 @@
     if (now - lastTickAt < 200) return; // দুই উৎস থেকে একসাথে এলে একবারই
     const dt = lastTickAt ? Math.min(now - lastTickAt, 5000) : 250;
     lastTickAt = now;
+    ticks++;
+    writeDiag(now);
 
     if (!document.hidden && innerHeight > 100) { viewH = innerHeight; viewW = innerWidth; }
     if (!isOn()) { renderBadge(0); return; }
@@ -956,15 +1006,19 @@
     }
 
     // ২. নির্দিষ্ট সময় পরপর page reload (reload-এর পর নিজে থেকে আবার চলবে)
-    if (reloadEvery > 0 && now - pageStartedAt >= reloadEvery * MINUTE) {
+    if (reloadEvery > 0 && !commentBusy && now - pageStartedAt >= reloadEvery * MINUTE) {
       log("page reload...");
       location.reload();
       return;
     }
 
-    // ৩. ১৫টা like-এর পর বিরতি
+    // ৩. সময় ধরে বিরতি (যেমন প্রতি ৩০ মিনিট চলার পর)
+    if (now >= breakUntil) checkTimeBreak(now);
+
+    // ৪. বিরতি (like গুনে বা সময় ধরে)
     if (now < breakUntil) {
-      lastMsg = `বিরতি ${fmt(breakUntil - now)} বাকি`;
+      const end = new Date(breakUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      lastMsg = `☕ বিরতি ${fmt(breakUntil - now)} বাকি · ${end}-এ আবার শুরু`;
       target = null; elapsed = 0;
       return;
     }
@@ -983,10 +1037,33 @@
     else tiktokStep(t, buttons, now);
   }
 
+  // diagnostic: প্রতি ৫ সেকেন্ডে এই tab-এর অবস্থা storage-এ (popup দেখায়)
+  function writeDiag(now) {
+    if (myTabId == null || !state.tabOn || now - lastDiagAt < 5000) return;
+    const span = now - lastDiagAt;
+    lastDiagAt = now;
+    const rec = {
+      at: now, msg: lastMsg, hidden: document.hidden, port: !!port,
+      portAgo: lastPortTick ? now - lastPortTick : -1,
+      tps: span < 60000 ? Math.round((ticks * 1000) / span * 10) / 10 : 0,
+      btn: findLikeButtons().length, vh: innerHeight, likes
+    };
+    ticks = 0;
+    try {
+      chrome.storage.local.get({ diag: {} }, (v) => {
+        const d = { ...(v.diag || {}) };
+        for (const k of Object.keys(d)) if (now - d[k].at > HOUR) delete d[k];
+        d[myTabId] = rec;
+        if (rec.hidden) d[myTabId + "_h"] = rec; // minimize অবস্থার শেষ খবর আলাদা
+        chrome.storage.local.set({ diag: d });
+      });
+    } catch (e) { /* extension reload */ }
+  }
+
   // =====================================================================
   // ticker: background port (minimize-এও চলে) + নিজের timer (backup)
   // =====================================================================
-  let port = null;
+  let port = null, reconnects = [];
   function connect() {
     if (port || !isOn()) return;
     try {
@@ -999,14 +1076,22 @@
       if (m === "tick") {
         // awake.js: লুকানো অবস্থায় page-এর rAF/IntersectionObserver চালানো (নতুন পোস্ট load)
         if (document.hidden) document.dispatchEvent(new CustomEvent("autolike:tick"));
-        wakeSleepers(Date.now());
+        lastPortTick = Date.now();
+        wakeSleepers(lastPortTick);
         tick();
         try { port && port.postMessage("pong"); } catch (e) { /* ignore */ }
       }
     });
     port.onDisconnect.addListener(() => {
       port = null;
-      setTimeout(connect, 1000); // background ঘুমিয়ে গেলে আবার যুক্ত হয়
+      void chrome.runtime.lastError;
+      if (!chrome.runtime || !chrome.runtime.id) return; // extension reload: পুরনো script থামে
+      // লুকানো tab-এ setTimeout ১ মিনিট দেরি হতে পারে, তাই সাথে সাথে আবার যুক্ত হওয়া।
+      // বারবার কেটে গেলে (৫ সেকেন্ডে ৫ বারের বেশি) একটু থামা।
+      const now = Date.now();
+      reconnects = reconnects.filter((t) => now - t < 5000).concat(now);
+      if (reconnects.length <= 5) connect();
+      else setTimeout(connect, 3000);
     });
   }
 

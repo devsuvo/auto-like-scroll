@@ -35,6 +35,16 @@ function renderHero(v) {
   $("tabState").textContent = text;
   $("tabState").className = "pill " + cls;
 
+  const dg = currentTab && ((v.diag || {})[currentTab.id + "_h"] || (v.diag || {})[currentTab.id]);
+  if (dg && tabOn) {
+    const ago = Math.round((now - dg.at) / 1000);
+    $("diag").hidden = false;
+    $("diag").textContent =
+      `শেষ খবর ${ago}s আগে: "${dg.msg}" | লুকানো: ${dg.hidden ? "হ্যাঁ" : "না"} | ` +
+      `port: ${dg.port ? "আছে" : "নেই"} (tick ${dg.portAgo < 0 ? "কখনো না" : Math.round(dg.portAgo / 1000) + "s আগে"}) | ` +
+      `tick/সে: ${dg.tps} | btn: ${dg.btn} | উচ্চতা: ${dg.vh} | likes: ${dg.likes}`;
+  }
+
   const w = v.lastWarning;
   if (blocked && w && w.site === currentSite) {
     $("status").textContent = `${SITE_NAMES[currentSite]} দেখিয়েছে: "${w.text}"। আগে ঐ বার্তা বন্ধ করুন, তারপর চালু করুন।`;
@@ -42,6 +52,117 @@ function renderHero(v) {
 }
 
 // ---- site-এর নিয়ম ----
+// সেকেন্ড → পড়ার মতো সময় ("৫ মিনিট", "১ মিনিট ৩০ সেকেন্ড")
+function dur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  if (!m) return `${s} সেকেন্ড`;
+  return s ? `${m} মিনিট ${s} সেকেন্ড` : `${m} মিনিট`;
+}
+function breakHint(a, b) {
+  if (!(b > 0)) return "⚠ সেকেন্ড 0, তাই থামবে না";
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  return lo === hi ? `থামবে ${dur(hi)}` : `থামবে ${dur(lo)} থেকে ${dur(hi)}`;
+}
+
+// ---- বিরতি card ----
+function markChips(group, val) {
+  document.querySelectorAll(`.chips[data-for="${group}"] button`).forEach((b) => {
+    b.classList.toggle("on", b.dataset.v === String(val));
+  });
+}
+
+function renderBreaks(v) {
+  $("timeBreakOn").checked = v.timeBreakOn !== false && v.timeBreakEvery > 0;
+  $("likeBreakOn").checked = v.likeBreakOn !== false && v.breakAfter > 0;
+  $("timeBox").classList.toggle("off", !$("timeBreakOn").checked);
+  $("likeBox").classList.toggle("off", !$("likeBreakOn").checked);
+  $("timeBreakEvery").value = v.timeBreakEvery || 30;
+  $("breakAfter").value = v.breakAfter || 15;
+  $("timeBreakSecMin").value = v.timeBreakSecMin;
+  $("timeBreakSecMax").value = v.timeBreakSecMax;
+  $("breakSecMin").value = v.breakSecMin;
+  $("breakSecMax").value = v.breakSecMax;
+  markChips("every", v.timeBreakEvery);
+  markChips("after", v.breakAfter);
+  markChips("time", `${v.timeBreakSecMin}-${v.timeBreakSecMax}`);
+  markChips("like", `${v.breakSecMin}-${v.breakSecMax}`);
+  $("timeBreakHint").textContent = `প্রতি ${dur((v.timeBreakEvery || 30) * 60)} পর · ` + breakHint(v.timeBreakSecMin, v.timeBreakSecMax);
+  $("breakHint").textContent = `প্রতি ${v.breakAfter || 15}টা like-এর পর · ` + breakHint(v.breakSecMin, v.breakSecMax);
+  renderBreakNow(v);
+}
+
+// এখন বিরতি চলছে কি না / পরের বিরতি কখন
+function renderBreakNow(v) {
+  const now = Date.now(), el = $("brkNow");
+  let text = "";
+  const onBreak = v.breakUntil > now;
+  $("breakNow").hidden = onBreak;
+  $("breakSkip").hidden = !onBreak;
+  if (onBreak) {
+    const end = new Date(v.breakUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    text = `☕ এখন বিরতি চলছে - ${dur((v.breakUntil - now) / 1000)} বাকি (শেষ হবে ${end}-এ)`;
+  } else {
+    const parts = [];
+    const every = (v.timeBreakEvery || 0) * 60000;
+    if (v.timeBreakOn !== false && every > 0 && v.workSince && now - v.workSince < every + 600000) {
+      parts.push(`⏱ পরের বিরতি প্রায় ${dur(Math.max(0, v.workSince + every - now) / 1000)} পর`);
+    }
+    if (v.likeBreakOn !== false && v.breakAfter > 0) {
+      parts.push(`❤ আর ${Math.max(0, v.breakAfter - (v.batchLikes || 0))}টা like-এর পর বিরতি`);
+    }
+    text = parts.join("\n");
+  }
+  el.hidden = !text;
+  el.style.whiteSpace = "pre-line";
+  el.textContent = text;
+}
+setInterval(() => chrome.storage.local.get(DEFAULTS, renderBreakNow), 1000);
+
+// এখনই বিরতি: সময় ধরে বিরতির সেকেন্ড থেকে এলোমেলো
+$("breakNow").addEventListener("click", () => {
+  chrome.storage.local.get(DEFAULTS, (v) => {
+    const lo = Math.min(v.timeBreakSecMin, v.timeBreakSecMax), hi = Math.max(v.timeBreakSecMin, v.timeBreakSecMax);
+    const secs = Math.round(lo + Math.random() * (hi - lo)) || 300;
+    const until = Date.now() + secs * 1000;
+    chrome.storage.local.set({ breakUntil: until, workSince: until, batchLikes: 0 }, reload);
+  });
+});
+// বিরতি বাদ: এখনই আবার চালু, গোনা নতুন করে
+$("breakSkip").addEventListener("click", () => {
+  chrome.storage.local.set({ breakUntil: 0, workSince: Date.now(), batchLikes: 0 }, reload);
+});
+
+$("timeBreakOn").addEventListener("change", () => {
+  const on = $("timeBreakOn").checked;
+  const d = { timeBreakOn: on };
+  if (on) d.timeBreakEvery = clampInput($("timeBreakEvery"), 1, 1440, true);
+  chrome.storage.local.set(d, reload);
+});
+$("likeBreakOn").addEventListener("change", () => {
+  const on = $("likeBreakOn").checked;
+  const d = { likeBreakOn: on };
+  if (on) d.breakAfter = clampInput($("breakAfter"), 1, 1000, true);
+  chrome.storage.local.set(d, reload);
+});
+
+// চিপ চাপলে ঘরে মান বসে
+const CHIP_KEYS = {
+  every: ["timeBreakEvery"], after: ["breakAfter"],
+  time: ["timeBreakSecMin", "timeBreakSecMax"], like: ["breakSecMin", "breakSecMax"]
+};
+document.querySelectorAll(".chips").forEach((box) => {
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const keys = CHIP_KEYS[box.dataset.for];
+    const vals = b.dataset.v.split("-").map(Number);
+    const d = {};
+    keys.forEach((k, i) => { d[k] = vals[i]; });
+    chrome.storage.local.set(d, reload);
+  });
+});
+
 function renderRule(v) {
   const k = RULE_KEYS[ruleSite];
   $("ruleSite").value = ruleSite;
@@ -65,10 +186,8 @@ function render(v) {
     $(id).checked = !!v[id];
   }
   $("speed").value = v.speed;
-  $("breakAfter").value = v.breakAfter;
-  $("breakSecMin").value = v.breakSecMin;
-  $("breakSecMax").value = v.breakSecMax;
   $("reloadEvery").value = v.reloadEvery;
+  renderBreaks(v);
   $("blockWords").value = v.blockWords;
   $("geminiKey").value = v.geminiKey || "";
   document.querySelectorAll("[data-site]").forEach((el) => {
@@ -86,6 +205,10 @@ function reload() {
 async function ensureInjected() {
   if (!currentTab || !currentSite) return;
   try {
+    // awake.js page-এর নিজের world-এ: না থাকলে minimize-এ নতুন পোস্ট load হয় না
+    await chrome.scripting.executeScript({
+      target: { tabId: currentTab.id }, files: ["awake.js"], world: "MAIN"
+    });
     await chrome.scripting.executeScript({
       target: { tabId: currentTab.id },
       files: ["config.js", "filter.js", "content.js"]
@@ -121,9 +244,10 @@ function clampInput(el, lo, hi, whole) {
   return n;
 }
 
-const NUM_FIELDS = { breakAfter: [0, 1000], breakSecMin: [0, 3600], breakSecMax: [0, 3600], reloadEvery: [0, 600] };
+const NUM_FIELDS = { breakAfter: [1, 1000], breakSecMin: [0, 3600], breakSecMax: [0, 3600], reloadEvery: [0, 600],
+  timeBreakEvery: [1, 1440], timeBreakSecMin: [0, 86400], timeBreakSecMax: [0, 86400] };
 for (const [id, [lo, hi]] of Object.entries(NUM_FIELDS)) {
-  $(id).addEventListener("change", () => chrome.storage.local.set({ [id]: clampInput($(id), lo, hi, true) }));
+  $(id).addEventListener("change", () => chrome.storage.local.set({ [id]: clampInput($(id), lo, hi, true) }, reload));
 }
 
 // site-এর নিয়মের ঘর: id → [কোন নিয়ম, কম, বেশি, পূর্ণসংখ্যা?]

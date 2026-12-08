@@ -181,10 +181,80 @@
     window.IntersectionObserver = IntersectionObserver;
   }
 
+  // ---- setTimeout / setInterval / requestIdleCallback ----
+  // লুকানো tab ৫ মিনিট পর Chrome page-এর timer মিনিটে একবারে নামিয়ে আনে
+  // ("intensive throttling")। তখন LinkedIn নতুন পোস্ট/বাটন আঁকে না।
+  // তাই চালু থাকলে প্রতিটা timer-এর সময় মনে রেখে tick-এ সময়মতো চালানো হয়।
+  const nST = window.setTimeout.bind(window), nCT = window.clearTimeout.bind(window);
+  const nSI = window.setInterval.bind(window), nCI = window.clearInterval.bind(window);
+  const timers = new Map(); // native id -> { fn, args, ms, due, repeat }
+
+  function runTimer(id, t) {
+    try { t.fn.apply(window, t.args); } catch (err) { nST(() => { throw err; }, 0); }
+  }
+
+  window.setTimeout = function setTimeout(fn, ms, ...args) {
+    if (!on || typeof fn !== "function") return nST(fn, ms, ...args);
+    const delay = Math.max(0, Number(ms) || 0);
+    const id = nST(() => { const t = timers.get(id); if (t) { timers.delete(id); runTimer(id, t); } }, delay);
+    timers.set(id, { fn, args, ms: delay, due: Date.now() + delay, repeat: false });
+    return id;
+  };
+  window.setInterval = function setInterval(fn, ms, ...args) {
+    if (!on || typeof fn !== "function") return nSI(fn, ms, ...args);
+    const delay = Math.max(10, Number(ms) || 0);
+    const id = nSI(() => { const t = timers.get(id); if (t) { t.due = Date.now() + t.ms; runTimer(id, t); } }, delay);
+    timers.set(id, { fn, args, ms: delay, due: Date.now() + delay, repeat: true });
+    return id;
+  };
+  // ব্রাউজারে clearTimeout আর clearInterval একে অপরের id-ও মোছে
+  window.clearTimeout = function clearTimeout(id) { timers.delete(id); nCT(id); nCI(id); };
+  window.clearInterval = function clearInterval(id) { timers.delete(id); nCI(id); nCT(id); };
+
+  if (window.requestIdleCallback) {
+    const nRIC = window.requestIdleCallback.bind(window);
+    const nCIC = window.cancelIdleCallback.bind(window);
+    const idles = new Map();
+    window.requestIdleCallback = function requestIdleCallback(cb, opts) {
+      if (!on) return nRIC(cb, opts);
+      const id = nRIC((dl) => { if (idles.delete(id)) cb(dl); }, opts);
+      idles.set(id, cb);
+      return id;
+    };
+    window.cancelIdleCallback = function cancelIdleCallback(id) { idles.delete(id); nCIC(id); };
+    var flushIdle = () => {
+      if (!idles.size) return;
+      const list = Array.from(idles.entries());
+      idles.clear();
+      const end = performance.now() + 15;
+      const dl = { didTimeout: false, timeRemaining: () => Math.max(0, end - performance.now()) };
+      for (const [id, cb] of list) {
+        nCIC(id);
+        try { cb(dl); } catch (err) { nST(() => { throw err; }, 0); }
+      }
+    };
+  }
+
+  function flushTimers() {
+    if (!timers.size) return;
+    const now = Date.now();
+    const due = [];
+    for (const [id, t] of timers) if (t.due <= now) due.push([id, t]);
+    due.sort((a, b) => a[1].due - b[1].due);
+    for (const [id, t] of due) {
+      if (timers.get(id) !== t) continue; // এর মধ্যে মোছা হয়েছে
+      if (t.repeat) t.due = now + t.ms;
+      else { timers.delete(id); nCT(id); }
+      runTimer(id, t);
+    }
+  }
+
   // ---- content.js প্রতি tick-এ (প্রায় ২৫০ms) ডাকে ----
   let lastIO = 0;
   document.addEventListener("autolike:tick", () => {
     if (!on || !realHidden()) return; // দেখা গেলে browser নিজেই চালায়
+    flushTimers();
+    if (typeof flushIdle === "function") flushIdle();
     flushRAF();
     const now = Date.now();
     if (now - lastIO >= 500) { lastIO = now; checkIO(); }

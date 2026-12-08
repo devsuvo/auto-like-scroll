@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.6.1 - auto-like-combined
+- ঠিক: minimize-এর ৫ মিনিট পর LinkedIn থেমে যেত। Chrome লুকানো page-এর setTimeout/setInterval মিনিটে একবারে নামিয়ে আনে, তাই LinkedIn নতুন পোস্ট/বাটন আঁকত না। awake.js এখন page-এর timer ও requestIdleCallback background tick-এ সময়মতো চালায়
+- background-এর সাথে সংযোগ কাটলে সাথে সাথে আবার যুক্ত হয় (আগে লুকানো tab-এ ১ মিনিট পর্যন্ত দেরি হতো)
+
+## 3.6.0 - auto-like-combined
+- নতুন: সময় ধরে বিরতি - প্রতি কত মিনিট চলার পর কত সেকেন্ড থামবে (default ৩০ মিনিট পর ৩০০–৬০০ সেকেন্ড)
+- নতুন "বিরতি" card: চালু/বন্ধ switch, এক চাপে মান বসানোর বোতাম, সেকেন্ড লিখলে মিনিটে দেখায়
+- পরের বিরতি কখন / এখন বিরতির কত বাকি ও কখন শেষ হবে, লাইভ দেখায়
+- "এখনই বিরতি নাও" ও "বিরতি শেষ করে এখনই চালাও" বোতাম
+- minimize অবস্থার diagnostic: popup-এ tab-এর শেষ খবর (tick, port, like বাটন সংখ্যা)
+
+## 3.5.1 - auto-like-combined
+- minimize অবস্থায় scroll-এর বিকল্প চেষ্টা, scroll event ও এলোমেলো অবস্থান এখন background tick-এ সময়মতো চলে (আগে ১ মিনিট দেরি হতো)
+- comment লেখার মাঝে ১০ মিনিটের reload আর হয় না
+- শুধু "Try again later" লেখা সাধারণ toast-এ আর ২৪ ঘণ্টা বন্ধ হয় না (dialog বা block/limit শব্দ লাগবে)
+- popup থেকে চালু করলে awake.js-ও inject হয় (extension reload-এর পর refresh ছাড়াই minimize-এ চলে)
+- একাধিক tab-এ like-এর হিসাব আর হারায় না (লেখার আগে storage-এর সর্বশেষ হিসাব পড়ে)
+- LinkedIn নতুন UI: "উপরে ফিরে দেখা" ও এলোমেলো অবস্থান আসল scroll box-এ হয়
+
 ## 3.5.0 - auto-like-combined
 - ঠিক: সতর্কবার্তার পর ২৪ ঘণ্টা শেষ হলেও আর চালু হতো না (page-এ রয়ে যাওয়া পুরনো বার্তা প্রতি ২ সেকেন্ডে আবার ধরা পড়ে সময় বাড়িয়ে দিত)। এখন বন্ধ থাকার সময় আর খোঁজে না, সময় শেষে page reload করে নিজে থেকে আবার চলে
 - ঠিক: minimize করলে scroll/like থেমে যেত। নতুন awake.js (page-এর MAIN world): চালু tab-এ site-কে "visible" দেখায়, আর লুকানো অবস্থায় requestAnimationFrame ও IntersectionObserver হাতে চালায়, তাই নতুন পোস্ট load হয়

@@ -32,6 +32,24 @@
     .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
     .row + .row { border-top: 1px solid var(--line); }
     .row small { display: block; color: var(--muted); font-size: 11px; }
+    .row > span:first-child { flex: 1; min-width: 0; }
+    .brk { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
+    .brk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .brk-head small { display: block; color: var(--muted); font-size: 11px; }
+    .brk-body { margin-top: 6px; transition: opacity .15s; }
+    .brk.off .brk-body { opacity: .4; pointer-events: none; }
+    .brk-line { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; }
+    .brk-line input[type=number] { width: 62px; }
+    .brk-actions .btn { margin-top: 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+    .chips button {
+      font: inherit; font-size: 11px; padding: 2px 9px; cursor: pointer; border-radius: 999px;
+      color: var(--text); background: var(--bg); border: 1px solid var(--line);
+    }
+    .chips button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .brk-now { margin-top: 6px; padding: 6px 8px; border-radius: 6px; font-size: 12px;
+      background: rgba(107,72,255,.08); border-left: 3px solid var(--accent); }
+    .hint { color: var(--accent); font-size: 11px; }
 
     .hero { display: flex; align-items: center; justify-content: space-between; }
     .hero .site { font-weight: 600; font-size: 14px; }
@@ -101,6 +119,7 @@
       </label>
     </div>
     <p class="note" id="status" style="margin-top:6px">শুধু যে tab-এ চালু করবেন সেখানেই চলবে।</p>
+  <div id="diag" hidden style="font-size:11px;opacity:.8;margin-top:6px;word-break:break-word"></div>
     <button id="unblock" class="btn warn" hidden>সতর্কবার্তার বন্ধ তুলে এখনই আবার চালু করো</button>
     <button id="bgWindow" class="btn" title="minimize না করে কোণের ছোট window-এ চালান">
       ↘ কোণের ছোট window-এ সরাও (background-এ চলবে)
@@ -198,20 +217,65 @@
         <label class="switch"><input type="checkbox" id="stopOnWarning"><span class="slider"></span></label>
       </div>
       <div class="row">
-        <span>এতগুলো like হলে বিরতি <small>সব site মিলিয়ে, 0 = বিরতি নেবে না</small></span>
-        <input type="number" id="breakAfter" min="0" step="1">
-      </div>
-      <div class="row">
-        <span>বিরতি কত সেকেন্ড <small>কম – বেশি, প্রতিবার এর মধ্যে এলোমেলো</small></span>
-        <span>
-          <input type="number" id="breakSecMin" min="0" step="1"> –
-          <input type="number" id="breakSecMax" min="0" step="1">
-        </span>
-      </div>
-      <div class="row">
         <span>Page reload প্রতি (মিনিট) <small>0 = reload করবে না</small></span>
         <input type="number" id="reloadEvery" min="0" step="1">
       </div>
+    </details>
+  </div>
+
+  <!-- বিরতি -->
+  <div class="card">
+    <details open>
+      <summary>বিরতি (মাঝে মাঝে থামা)</summary>
+      <div class="brk-now" id="brkNow" hidden></div>
+      <div class="brk-actions">
+        <button class="btn" id="breakNow">☕ এখনই বিরতি নাও</button>
+        <button class="btn" id="breakSkip" hidden>▶ বিরতি শেষ করে এখনই চালাও</button>
+      </div>
+
+      <div class="brk" id="timeBox">
+        <div class="brk-head">
+          <span><b>⏱ সময় ধরে বিরতি</b><small>নির্দিষ্ট সময় চলার পর থামবে</small></span>
+          <label class="switch"><input type="checkbox" id="timeBreakOn"><span class="slider"></span></label>
+        </div>
+        <div class="brk-body">
+          <div class="brk-line">প্রতি <input type="number" id="timeBreakEvery" min="1" step="1"> মিনিট চলার পর</div>
+          <div class="chips" data-for="every">
+            <button data-v="15">১৫ মিনিট</button><button data-v="30">৩০ মিনিট</button>
+            <button data-v="45">৪৫ মিনিট</button><button data-v="60">১ ঘণ্টা</button>
+          </div>
+          <div class="brk-line">বিরতি <input type="number" id="timeBreakSecMin" min="0" step="1"> –
+            <input type="number" id="timeBreakSecMax" min="0" step="1"> সেকেন্ড</div>
+          <div class="chips" data-for="time">
+            <button data-v="120-180">২–৩ মিনিট</button><button data-v="300-600">৫–১০ মিনিট</button>
+            <button data-v="600-900">১০–১৫ মিনিট</button><button data-v="1800-1800">৩০ মিনিট</button>
+          </div>
+          <div class="hint" id="timeBreakHint"></div>
+        </div>
+      </div>
+
+      <div class="brk" id="likeBox">
+        <div class="brk-head">
+          <span><b>❤ like গুনে বিরতি</b><small>কয়েকটা like দেওয়ার পর থামবে (সব site মিলিয়ে)</small></span>
+          <label class="switch"><input type="checkbox" id="likeBreakOn"><span class="slider"></span></label>
+        </div>
+        <div class="brk-body">
+          <div class="brk-line"><input type="number" id="breakAfter" min="1" step="1"> টা like হলে</div>
+          <div class="chips" data-for="after">
+            <button data-v="10">১০টা</button><button data-v="15">১৫টা</button>
+            <button data-v="20">২০টা</button><button data-v="30">৩০টা</button>
+          </div>
+          <div class="brk-line">বিরতি <input type="number" id="breakSecMin" min="0" step="1"> –
+            <input type="number" id="breakSecMax" min="0" step="1"> সেকেন্ড</div>
+          <div class="chips" data-for="like">
+            <button data-v="60-180">১–৩ মিনিট</button><button data-v="180-300">৩–৫ মিনিট</button>
+            <button data-v="300-600">৫–১০ মিনিট</button>
+          </div>
+          <div class="hint" id="breakHint"></div>
+        </div>
+      </div>
+      <p class="note">সেকেন্ডের হিসাব: ১ মিনিট = ৬০, ৫ মিনিট = ৩০০, ১০ মিনিট = ৬০০, ৩০ মিনিট = ১৮০০।
+        প্রতিবার কম আর বেশির মাঝের একটা এলোমেলো সময় থামবে।</p>
     </details>
   </div>
 
