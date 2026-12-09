@@ -44,6 +44,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
+// desktop launcher (#autolike দিয়ে খোলা LinkedIn): এই tab নিজে থেকে চালু
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  const url = info.url || "";
+  if (!/^https:\/\/[^/]*linkedin\.com\//.test(url) || !url.includes("#autolike")) return;
+  // browser চালুর সময় onStartup tab তালিকা খালি করে, তাই একটু পরে যোগ
+  setTimeout(() => {
+    chrome.storage.local.get({ enabledTabs: [], launcherTabs: [], sites: {} }, (v) => {
+      const set = new Set(v.enabledTabs); set.add(tabId);
+      const lt = new Set(v.launcherTabs); lt.add(tabId);
+      chrome.storage.local.set({
+        enabledTabs: [...set], launcherTabs: [...lt],
+        autoLike: true, autoScroll: true,
+        sites: Object.assign({}, v.sites, { linkedin: true })
+      });
+    });
+  }, 2000);
+});
+
 // tab বন্ধ হলে চালু-tab তালিকা থেকে বাদ
 chrome.tabs.onRemoved.addListener((tabId) => {
   chrome.storage.local.get({ enabledTabs: [] }, (v) => {
@@ -54,7 +72,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 // browser নতুন করে খুললে পুরনো tab id অর্থহীন, তাই খালি করা
 chrome.runtime.onStartup.addListener(() => {
-  chrome.storage.local.set({ enabledTabs: [] });
+  chrome.storage.local.set({ enabledTabs: [], launcherTabs: [] });
 });
 
 function start() {
@@ -94,9 +112,12 @@ async function guardMinimized() {
     const id = p.sender && p.sender.tab && p.sender.tab.id;
     if (id != null) tabIds.add(id);
   }
-  const { enabledTabs = [] } = await chrome.storage.local.get({ enabledTabs: [] });
+  const { enabledTabs = [], launcherTabs = [] } =
+    await chrome.storage.local.get({ enabledTabs: [], launcherTabs: [] });
   for (const tabId of tabIds) {
     if (!enabledTabs.includes(tabId)) continue;
+    // launcher-এর Chrome minimize-এও page আঁকে, তাই সরানোর দরকার নেই
+    if (launcherTabs.includes(tabId)) continue;
     if (Date.now() - (lastMoved.get(tabId) || 0) < 5000) continue;
     try {
       const tab = await chrome.tabs.get(tabId);

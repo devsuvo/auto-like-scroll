@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.8.0 - auto-like-combined
+- নতুন: desktop launcher - "Chrome (Auto Like).bat" চাপলে Chrome খোলে, LinkedIn feed খোলে আর ওই tab-এ auto like + scroll নিজে থেকে চালু হয় (#autolike)
+- launcher-এর Chrome minimize-এও page আঁকে, তাই ওই tab কোণের window-এ সরানো হয় না, minimize-ই থাকে
+
 ## 3.7.0 - auto-like-combined
 - নতুন: minimize পাহারা (default চালু) - চালু tab-এর window minimize করলে tab নিজে থেকে screen-এর ডান-নিচের কোণে ছোট window-এ চলে যায় (focus না নিয়ে)। minimize-এ Chrome page আঁকে না বলে LinkedIn থেমে যেত; এখন page চলতে থাকে। window-এ অন্য tab থাকলে শুধু এই tab সরে, বাকিগুলো minimize থাকে
 - লুকানো অবস্থায় ১০ মিনিটের নিয়মিত reload হয় না (দেখা গেলে হয়); "feed আটকে গেছে" reload লুকানো অবস্থায় ৬ মিনিট পর
