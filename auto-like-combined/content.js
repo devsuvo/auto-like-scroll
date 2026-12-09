@@ -1,4 +1,4 @@
-// Auto Like & Scroll - content script (v3.6.1)
+// Auto Like & Scroll - content script (v3.7.0)
 // TikTok, LinkedIn, Facebook, Instagram, X/Twitter
 // - প্রতিটা site-এর আলাদা নিয়ম: অপেক্ষা, like %, ঘণ্টা/দিনের সীমা (config.js)
 // - ধর্মীয়/রাজনৈতিক/আরবি filter (filter.js)
@@ -853,7 +853,7 @@
       lastMsg = `পরের পোস্ট খুঁজছে... ${Math.round(waited / 1000)}s`;
       if (!state.autoScroll) return;
       // ২ মিনিট কিছুই না পেলে page reload (feed আটকে গেছে)
-      if (waited > 2 * MINUTE) { log("feed আটকে গেছে - page reload"); location.reload(); return; }
+      if (waited > (document.hidden ? 6 : 2) * MINUTE) { log("feed আটকে গেছে - page reload"); location.reload(); return; }
       if (elapsed >= speed.search) { elapsed = 0; target = null; feedNext(); }
       return;
     }
@@ -1006,7 +1006,8 @@
     }
 
     // ২. নির্দিষ্ট সময় পরপর page reload (reload-এর পর নিজে থেকে আবার চলবে)
-    if (reloadEvery > 0 && !commentBusy && now - pageStartedAt >= reloadEvery * MINUTE) {
+    // লুকানো (minimize) অবস্থায় নিয়মিত reload নয়: নতুন page লুকানো অবস্থায় ঠিকমতো load নাও হতে পারে
+    if (reloadEvery > 0 && !commentBusy && !document.hidden && now - pageStartedAt >= reloadEvery * MINUTE) {
       log("page reload...");
       location.reload();
       return;
@@ -1072,6 +1073,13 @@
       port = null; // extension reload হলে পুরনো script আর কাজ করবে না
       return;
     }
+    // background-কে screen-এর মাপ জানানো (minimize হলে কোণের window কোথায় বসবে)
+    try {
+      port.postMessage({
+        type: "screen", w: screen.availWidth, h: screen.availHeight,
+        l: screen.availLeft || 0, t: screen.availTop || 0
+      });
+    } catch (e) { /* ignore */ }
     port.onMessage.addListener((m) => {
       if (m === "tick") {
         // awake.js: লুকানো অবস্থায় page-এর rAF/IntersectionObserver চালানো (নতুন পোস্ট load)

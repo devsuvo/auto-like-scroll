@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.7.0 - auto-like-combined
+- নতুন: minimize পাহারা (default চালু) - চালু tab-এর window minimize করলে tab নিজে থেকে screen-এর ডান-নিচের কোণে ছোট window-এ চলে যায় (focus না নিয়ে)। minimize-এ Chrome page আঁকে না বলে LinkedIn থেমে যেত; এখন page চলতে থাকে। window-এ অন্য tab থাকলে শুধু এই tab সরে, বাকিগুলো minimize থাকে
+- লুকানো অবস্থায় ১০ মিনিটের নিয়মিত reload হয় না (দেখা গেলে হয়); "feed আটকে গেছে" reload লুকানো অবস্থায় ৬ মিনিট পর
+
 ## 3.6.1 - auto-like-combined
 - ঠিক: minimize-এর ৫ মিনিট পর LinkedIn থেমে যেত। Chrome লুকানো page-এর setTimeout/setInterval মিনিটে একবারে নামিয়ে আনে, তাই LinkedIn নতুন পোস্ট/বাটন আঁকত না। awake.js এখন page-এর timer ও requestIdleCallback background tick-এ সময়মতো চালায়
 - background-এর সাথে সংযোগ কাটলে সাথে সাথে আবার যুক্ত হয় (আগে লুকানো tab-এ ১ মিনিট পর্যন্ত দেরি হতো)

@@ -39,6 +39,7 @@
   const DEFAULTS = Object.assign({
     autoLike: false, autoScroll: false, speed: "slow",
     autoComment: false, geminiKey: "", lastCommentAt: 0, // LinkedIn AI comment
+    minimizeGuard: true,   // minimize করলে tab কোণের ছোট window-এ সরানো (page চলতে থাকে)
     humanize: true,        // মাঝে মাঝে থামা, একটু উপরে ফিরে দেখা, এলোমেলো অবস্থান
     stopOnWarning: true,   // "Try again later"/captcha দেখলে ২৪ ঘণ্টা বন্ধ
     // বিরতি: প্রতিবার breakSecMin–breakSecMax সেকেন্ডের মধ্যে এলোমেলো

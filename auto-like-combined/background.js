@@ -3,7 +3,15 @@
 // Content script প্রতিটা tick-এর জবাব ("pong") দেয়, তাতে এই worker জেগে থাকে।
 
 const ports = new Set();
-let timer = null;
+let timer = null, ticks = 0;
+let screenBox = null;          // content script থেকে পাওয়া screen-এর মাপ
+let minimizeGuard = true;      // popup-এর সেটিং
+const lastMoved = new Map();   // tabId -> সময় (বারবার সরানো এড়াতে)
+
+chrome.storage.local.get({ minimizeGuard: true }, (v) => { minimizeGuard = v.minimizeGuard !== false; });
+chrome.storage.onChanged.addListener((c, area) => {
+  if (area === "local" && c.minimizeGuard) minimizeGuard = c.minimizeGuard.newValue !== false;
+});
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "autolike") return;
@@ -11,7 +19,10 @@ chrome.runtime.onConnect.addListener((port) => {
   // minimize/লুকানো থাকলেও Chrome যেন এই tab বন্ধ (discard) না করে
   const tabId = port.sender && port.sender.tab && port.sender.tab.id;
   if (tabId != null) chrome.tabs.update(tabId, { autoDiscardable: false }, () => void chrome.runtime.lastError);
-  port.onMessage.addListener(() => { /* pong: worker-কে জাগিয়ে রাখে */ });
+  port.onMessage.addListener((m) => {
+    // "pong": worker-কে জাগিয়ে রাখে; "screen": কোণের window-এর জন্য মাপ
+    if (m && m.type === "screen" && m.w > 200) screenBox = m;
+  });
   port.onDisconnect.addListener(() => {
     ports.delete(port);
     if (!ports.size) stop();
@@ -57,7 +68,54 @@ function start() {
       }
     }
     if (!ports.size) stop();
+    if (++ticks % 8 === 0) guardMinimized(); // প্রতি ২ সেকেন্ডে
   }, 250);
+}
+
+// =====================================================================
+// minimize পাহারা: Chrome minimize করা window-এর page আঁকে না, তাই LinkedIn
+// নতুন পোস্ট আনে না। চালু tab-এর window minimize হলে tab-টাকে screen-এর
+// ডান-নিচের কোণে ছোট window-এ সরানো হয় (focus না নিয়ে), page চলতে থাকে।
+// =====================================================================
+function cornerBounds() {
+  const s = screenBox || { w: 1366, h: 728, l: 0, t: 0 };
+  const width = 460, height = Math.min(760, Math.max(500, s.h - 40));
+  return {
+    width, height,
+    left: Math.max(s.l, s.l + s.w - width - 8),
+    top: Math.max(s.t, s.t + s.h - height - 8)
+  };
+}
+
+async function guardMinimized() {
+  if (!minimizeGuard) return;
+  const tabIds = new Set();
+  for (const p of ports) {
+    const id = p.sender && p.sender.tab && p.sender.tab.id;
+    if (id != null) tabIds.add(id);
+  }
+  const { enabledTabs = [] } = await chrome.storage.local.get({ enabledTabs: [] });
+  for (const tabId of tabIds) {
+    if (!enabledTabs.includes(tabId)) continue;
+    if (Date.now() - (lastMoved.get(tabId) || 0) < 5000) continue;
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      const win = await chrome.windows.get(tab.windowId);
+      if (win.state !== "minimized") continue;
+      lastMoved.set(tabId, Date.now());
+      const b = cornerBounds();
+      const others = (await chrome.tabs.query({ windowId: tab.windowId })).length > 1;
+      if (others) {
+        // window-এ অন্য tab-ও আছে: শুধু এই tab নতুন ছোট window-এ, বাকিগুলো minimize-ই থাকে
+        await chrome.windows.create({ tabId, type: "normal", focused: false, ...b });
+      } else {
+        await chrome.windows.update(tab.windowId, { state: "normal" });
+        await chrome.windows.update(tab.windowId, { focused: false, ...b });
+      }
+    } catch (e) {
+      /* tab/window বন্ধ হয়ে গেছে */
+    }
+  }
 }
 
 function stop() {

@@ -182,7 +182,7 @@ function renderRule(v) {
 }
 
 function render(v) {
-  for (const id of ["autoLike", "autoScroll", "autoComment", "blockSensitive", "humanize", "stopOnWarning"]) {
+  for (const id of ["autoLike", "autoScroll", "autoComment", "blockSensitive", "humanize", "stopOnWarning", "minimizeGuard"]) {
     $(id).checked = !!v[id];
   }
   $("speed").value = v.speed;
@@ -228,7 +228,7 @@ $("tabOn").addEventListener("change", () => {
   });
 });
 
-for (const id of ["autoLike", "autoScroll", "autoComment", "blockSensitive", "humanize", "stopOnWarning"]) {
+for (const id of ["autoLike", "autoScroll", "autoComment", "blockSensitive", "humanize", "stopOnWarning", "minimizeGuard"]) {
   $(id).addEventListener("change", () => chrome.storage.local.set({ [id]: $(id).checked }, reload));
 }
 
